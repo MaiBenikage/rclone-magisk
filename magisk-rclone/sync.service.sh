@@ -36,9 +36,10 @@ sync_all() {
   if ! mkdir "$_slock" 2>/dev/null; then
     if pid_is "$_slock/pid" "sync.service.sh"; then
       echo "Previous sync still running, skipping this cycle" >>"$SYNC_LOG"
+      TASK_COUNT=1   # not "no tasks"
       return 0
     fi
-    rmdir "$_slock" 2>/dev/null   # stale lock from a killed run
+    rm -rf "$_slock"   # stale lock from a killed run (holds a pid file: rmdir can't remove it)
     mkdir "$_slock" 2>/dev/null || return 0
   fi
   echo $$ >"$_slock/pid"
@@ -46,7 +47,7 @@ sync_all() {
   unset RCLONE_RC
   run_list sync "$RCLONESYNC_CONF" "$SYNC_LOG"
   run_list copy "$RCLONECOPY_CONF" "$COPY_LOG"
-  rmdir "$_slock"
+  rm -rf "$_slock"
 }
 
 echo $$ >"$RCLONESYNC_PID"

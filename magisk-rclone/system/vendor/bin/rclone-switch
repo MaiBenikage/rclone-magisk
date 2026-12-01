@@ -57,8 +57,11 @@ for r in $TARGETS; do
     if unmount_remote "$r"; then echo "$r: off (unmounted)"
     else echo "$r: off, but unmount failed (still mounted)"; RC=1; fi
   else
-    if OUT=$(/vendor/bin/rclone-mount "$r" 2>&1); then echo "$r: on (mounted at /sdcard/$r)"
-    else echo "$r: on, but not fully mounted yet:"; echo "$OUT" | sed 's/^/    /'; RC=1; fi
+    OUT=$(/vendor/bin/rclone-mount "$r" 2>&1)
+    case $? in
+      0) echo "$r: on (mounted at /sdcard/$r)" ;;
+      *) echo "$r: on, but not fully mounted yet:"; echo "$OUT" | sed 's/^/    /'; RC=1 ;;
+    esac
   fi
 done
 exit $RC

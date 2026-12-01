@@ -14,7 +14,7 @@ API=${2:-28} # 如果未传入第二个参数，则默认使用 28 (Andorid 9)
 
 # 检查传入的 $abi 是否有效
 if [[ -z "${platforms[$abi]}" ]]; then
-  echo "Error: Unsupported ABI '$abi'. Supported ABIs are: ${!platforms[@]}"
+  echo "Error: Unsupported ABI '$abi'. Supported ABIs are: ${!platforms[*]}"
   exit 1
 fi
 

@@ -17,7 +17,8 @@ if REMOTES=$(list_remotes); then
     IFS=$OLDIFS
     case "$remote" in *" "*|*"	"*|*/*) echo "'$remote' has spaces in its name, skipping"; continue ;; esac
     is_disabled "$remote" && { echo "$remote is switched off, skipping"; continue; }
-    /vendor/bin/rclone-mount "$remote" || FAIL=$((FAIL + 1))
+    /vendor/bin/rclone-mount "$remote"
+    case $? in 0|4) ;; *) FAIL=$((FAIL + 1)) ;; esac   # 4 = mounted, bind skipped
   done
   IFS=$OLDIFS
 else

@@ -42,7 +42,9 @@ RCLONE_CONFIG_DIR="${RCLONE_CONFIG_DIR:-$RCLONEDIR/conf}"
 RCLONE_CONFIG="${RCLONE_CONFIG:-$RCLONE_CONFIG_DIR/rclone.conf}"
 RCLONESYNC_CONF="${RCLONESYNC_CONF:-$RCLONE_CONFIG_DIR/sync}"
 RCLONECOPY_CONF="${RCLONECOPY_CONF:-$RCLONE_CONFIG_DIR/copy}"
-RCLONE_CACHE_DIR="${RCLONE_CACHE_DIR:-$RCLONEDIR/cache}"
+# Outside the module dir: Magisk deletes that dir on every module update and on
+# uninstall, which would throw away files still waiting to be uploaded.
+RCLONE_CACHE_DIR="${RCLONE_CACHE_DIR:-/data/adb/rclone-cache}"
 
 RCLONE_MULTI_THREAD_STREAMS="${RCLONE_MULTI_THREAD_STREAMS:-8}"
 RCLONE_MULTI_THREAD_CHUNK_SIZE="${RCLONE_MULTI_THREAD_CHUNK_SIZE:-64M}"
@@ -70,6 +72,6 @@ RCLONE_API_ADDR="${RCLONE_API_ADDR:-127.0.0.1:5573}"
 
 # for more info https://rclone.org/docs/#environment-variables
 mkdir -p "$RCLONE_LOG_DIR" 2>/dev/null
-# The VFS cache holds copies of remote files: keep it under the module dir
+# The VFS cache holds copies of remote files: keep it under /data/adb
 # (root-only) instead of the shared /data/local/tmp, and lock it down.
 mkdir -p "$RCLONE_CACHE_DIR" 2>/dev/null; chmod 700 "$RCLONE_CACHE_DIR" 2>/dev/null
