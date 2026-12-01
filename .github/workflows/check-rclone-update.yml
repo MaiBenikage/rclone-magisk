@@ -82,7 +82,11 @@ jobs:
 
             echo "release_url=$RELEASE_URL" >> $GITHUB_OUTPUT
             echo "release_date=$RELEASE_DATE" >> $GITHUB_OUTPUT
-            echo "$RELEASE_NOTES" | head -50 > /tmp/release_notes.txt
+            {
+              echo "release_notes<<RCLONE_NOTES_EOF"
+              echo "$RELEASE_NOTES" | head -50
+              echo "RCLONE_NOTES_EOF"
+            } >> $GITHUB_OUTPUT
             echo "📋 Release information extracted successfully"
           else
             echo "ℹ️ No update needed - already at latest version"
@@ -90,6 +94,7 @@ jobs:
           fi
 
       - name: Verify latest version authenticity
+        id: verify
         if: steps.check_release.outputs.update_needed == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -126,7 +131,7 @@ jobs:
       - name: Validate and update rclone version
         if: steps.check_release.outputs.update_needed == 'true'
         run: |
-          NEW_VERSION="${{ steps.check_release.outputs.new_version }}"
+          NEW_VERSION="${{ steps.verify.outputs.new_version || steps.check_release.outputs.new_version }}"
 
           if [[ ! "$NEW_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+.*$ ]]; then
             echo "❌ Invalid version format: $NEW_VERSION"
@@ -165,13 +170,13 @@ jobs:
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.PAT_TOKEN }}
-          commit-message: "🚀 Update Rclone to ${{ steps.check_release.outputs.new_version }}"
-          title: "🚀 Update Rclone from ${{ steps.check_release.outputs.current_version }} to ${{ steps.check_release.outputs.new_version }}"
+          commit-message: "🚀 Update Rclone to ${{ steps.verify.outputs.new_version || steps.check_release.outputs.new_version }}"
+          title: "🚀 Update Rclone from ${{ steps.check_release.outputs.current_version }} to ${{ steps.verify.outputs.new_version || steps.check_release.outputs.new_version }}"
           body: |
             ## 🚀 Rclone Version Update
 
             **Previous Version:** `${{ steps.check_release.outputs.current_version }}`
-            **New Version:** `${{ steps.check_release.outputs.new_version }}`
+            **New Version:** `${{ steps.verify.outputs.new_version || steps.check_release.outputs.new_version }}`
             **Release Date:** ${{ steps.check_release.outputs.release_date }}
 
             ### 📝 Changes Made
@@ -186,7 +191,7 @@ jobs:
             <summary>Click to expand release notes</summary>
 
             ```
-            $(cat /tmp/release_notes.txt)
+            ${{ steps.check_release.outputs.release_notes }}
             ```
 
             </details>
@@ -202,7 +207,7 @@ jobs:
             *自动检查 Rclone 更新并创建 PR*
 
             **Manual Testing Recommended:** Please test the new version before merging.
-          branch: update-rclone-${{ steps.check_release.outputs.new_version }}
+          branch: update-rclone-${{ steps.verify.outputs.new_version || steps.check_release.outputs.new_version }}
           delete-branch: true
           labels: |
             enhancement
@@ -214,7 +219,7 @@ jobs:
         run: |
           echo "✅ Successfully created PR to update Rclone"
           echo "   From: ${{ steps.check_release.outputs.current_version }}"
-          echo "   To: ${{ steps.check_release.outputs.new_version }}"
+          echo "   To: ${{ steps.verify.outputs.new_version || steps.check_release.outputs.new_version }}"
           echo "   Release Date: ${{ steps.check_release.outputs.release_date }}"
           echo "   Release URL: ${{ steps.check_release.outputs.release_url }}"
 

@@ -5,6 +5,19 @@ RC_CRED_FILE="$RCLONE_CONFIG_DIR/.rc_credentials"
 RCLONE_RUN_DIR=${RCLONE_RUN_DIR:-/dev/rclone-run}
 mkdir -p "$RCLONE_RUN_DIR" 2>/dev/null
 
+# Take a mkdir lock under $RCLONE_RUN_DIR, waiting up to $2 seconds (default 10).
+# A lock left by a dead process is broken after the wait. Best effort: returns
+# 1 if the lock could not be taken, callers still proceed (writes stay atomic).
+take_lock() {
+  _tl_dir="$RCLONE_RUN_DIR/$1"; _tl_wait=0; _tl_max=${2:-10}
+  until mkdir "$_tl_dir" 2>/dev/null; do
+    sleep 1; _tl_wait=$((_tl_wait + 1))
+    [ "$_tl_wait" -ge "$_tl_max" ] && { rmdir "$_tl_dir" 2>/dev/null; mkdir "$_tl_dir" 2>/dev/null && return 0; return 1; }
+  done
+  return 0
+}
+release_lock() { rmdir "$RCLONE_RUN_DIR/$1" 2>/dev/null; }
+
 GUI_ADDR=${RCLONE_RC_ADDR:-127.0.0.1:5572}
 case "$GUI_ADDR" in :*) GUI_ADDR="127.0.0.1$GUI_ADDR" ;; esac
 API_ADDR=${RCLONE_API_ADDR:-127.0.0.1:5573}
@@ -53,42 +66,82 @@ list_remotes() {
   sed -n 's/\r$//; s/^[[:space:]]*\[\(.*\)\][[:space:]]*$/\1/p' "$RCLONE_CONFIG"
 }
 
+# Run "$@" niced, and ioniced too when the device has ionice
+run_nice() {
+  if command -v ionice >/dev/null 2>&1; then
+    nice -n 19 ionice -c3 "$@"
+  else
+    nice -n 19 "$@"
+  fi
+}
+
 rc_load_creds() {
   if [ -n "$RCLONE_RC_USER" ] && [ -n "$RCLONE_RC_PASS" ]; then
     RC_USER=$RCLONE_RC_USER; RC_PASS=$RCLONE_RC_PASS; return 0
   fi
   [ -f "$RC_CRED_FILE" ] && . "$RC_CRED_FILE"
   if [ -z "$RC_USER" ] || [ -z "$RC_PASS" ]; then
-    RC_USER=admin
-    RC_PASS=$(head -c 30 /dev/urandom | base64 2>/dev/null | tr -dc 'A-Za-z0-9' | head -c 20)
-    [ ${#RC_PASS} -lt 12 ] && RC_PASS=$(tr -d '-' </proc/sys/kernel/random/uuid)
-    mkdir -p "$RCLONE_CONFIG_DIR"
-    ( umask 077; printf 'RC_USER=%s\nRC_PASS=%s\n' "$RC_USER" "$RC_PASS" >"$RC_CRED_FILE" )
+    # Serialize first-boot generation: two callers must not write different passwords
+    take_lock rc-creds.lock 10
+    # Another caller may have written the file while we waited; re-read it
+    [ -f "$RC_CRED_FILE" ] && . "$RC_CRED_FILE"
+    if [ -z "$RC_USER" ] || [ -z "$RC_PASS" ]; then
+      RC_USER=admin
+      RC_PASS=$(head -c 30 /dev/urandom | base64 2>/dev/null | tr -dc 'A-Za-z0-9' | head -c 20)
+      [ ${#RC_PASS} -lt 12 ] && RC_PASS=$(tr -d '-' </proc/sys/kernel/random/uuid)
+      mkdir -p "$RCLONE_CONFIG_DIR"
+      # Atomic write (temp + rename) so a concurrent reader never sees a half file
+      ( umask 077; printf 'RC_USER=%s\nRC_PASS=%s\n' "$RC_USER" "$RC_PASS" >"$RC_CRED_FILE.tmp.$$" ) \
+        && mv "$RC_CRED_FILE.tmp.$$" "$RC_CRED_FILE"
+      rm -f "$RC_CRED_FILE.tmp.$$"
+    fi
+    release_lock rc-creds.lock
   fi
 }
 
 rc_call() {
-  "$RCLONE_BIN" rc --url "http://$API_ADDR/" --user "$RC_USER" --pass "$RC_PASS" "$@" </dev/null
+  "$RCLONE_BIN" rc --contimeout 10s --timeout 30s --url "http://$API_ADDR/" --user "$RC_USER" --pass "$RC_PASS" "$@" </dev/null
 }
 
 rc_alive() { rc_call core/pid >/dev/null 2>&1; }
 
+# URL-encode $1 (ASCII; a hand-set password may hold URL-special characters)
+url_encode() {
+  _ue_in=$1; _ue_out=""; _ue_i=1
+  while [ "$_ue_i" -le "${#_ue_in}" ]; do
+    _ue_c=$(printf '%s' "$_ue_in" | cut -c "$_ue_i")
+    case "$_ue_c" in
+      [A-Za-z0-9._~-]) _ue_out="$_ue_out$_ue_c" ;;
+      *) _ue_out="$_ue_out$(printf '%%%02X' "'$_ue_c")" ;;
+    esac
+    _ue_i=$((_ue_i + 1))
+  done
+  printf '%s' "$_ue_out"
+}
+
 rc_login_url() {
-  echo "http://$GUI_ADDR/login?user=$RC_USER&pass=$RC_PASS&url=http%3A%2F%2F$(echo "$API_ADDR" | sed 's/:/%3A/')%2F"
+  echo "http://$GUI_ADDR/login?user=$(url_encode "$RC_USER")&pass=$(url_encode "$RC_PASS")&url=http%3A%2F%2F$(echo "$API_ADDR" | sed 's/:/%3A/')%2F"
+}
+
+# Record the server's PID (via the API) when it is already running, so
+# kill-all and hung-server recovery can find it even if we didn't start it.
+record_rcd_pid() {
+  _rec_pid=$(rc_call core/pid 2>/dev/null | sed -n 's/.*"pid": *\([0-9]*\).*/\1/p')
+  [ -n "$_rec_pid" ] && echo "$_rec_pid" >"$RCLONE_RCD_PID"
 }
 
 # Start the server unless it already answers. Only one caller starts it at a time.
 rcd_start() {
   rc_load_creds
-  rc_alive && return 0
+  rc_alive && { record_rcd_pid; return 0; }
   _lock="$RCLONE_RUN_DIR/rcd.lock"
   _w=0
   until mkdir "$_lock" 2>/dev/null; do          # someone else is starting it
     sleep 1; _w=$((_w + 1))
-    rc_alive && return 0
+    rc_alive && { record_rcd_pid; return 0; }
     [ "$_w" -ge 40 ] && { rmdir "$_lock" 2>/dev/null; break; }
   done
-  rc_alive && { rmdir "$_lock"; return 0; }
+  rc_alive && { record_rcd_pid; rmdir "$_lock"; return 0; }
   # A server process that exists but doesn't answer is hung: replace it
   if pid_is "$RCLONE_RCD_PID" "rclone.* gui "; then
     kill "$(cat "$RCLONE_RCD_PID")" 2>/dev/null; sleep 2
@@ -120,7 +173,7 @@ rcd_start() {
     sleep 1; _i=$((_i + 1))
   done
   rmdir "$_lock"
-  rc_alive && return 0
+  rc_alive && { record_rcd_pid; return 0; }
   echo "rclone server failed to start, see $_log" >&2
   return 1
 }
@@ -136,7 +189,11 @@ trim_log() {
 # Re-read conf/env so long-running loops see switches flipped while they run
 reload_switches() {
   RCLONE_LOGS=true; RCLONE_DISABLED=""
-  [ -f "$RCLONE_CONFIG_DIR/env" ] && . "$RCLONE_CONFIG_DIR/env"
+  if command -v load_conf_env >/dev/null 2>&1; then
+    load_conf_env
+  elif [ -f "$RCLONE_CONFIG_DIR/env" ]; then
+    . "$RCLONE_CONFIG_DIR/env"
+  fi
 }
 
 # Path for log file $1, or /dev/null when logs are switched off
@@ -153,9 +210,12 @@ is_disabled() {
 set_conf_var() {
   _f="$RCLONE_CONFIG_DIR/env"
   mkdir -p "$RCLONE_CONFIG_DIR"; touch "$_f"
-  grep -v "^[[:space:]]*$1=" "$_f" >"$_f.tmp"
-  printf '%s="%s"\n' "$1" "$2" >>"$_f.tmp"
-  cat "$_f.tmp" >"$_f"; rm -f "$_f.tmp"
+  take_lock conf.lock 10
+  grep -v "^[[:space:]]*$1=" "$_f" >"$_f.tmp.$$"
+  printf '%s="%s"\n' "$1" "$2" >>"$_f.tmp.$$"
+  # Atomic rename: a reader never sees a half-written conf/env
+  mv "$_f.tmp.$$" "$_f"
+  release_lock conf.lock
 }
 
 # Unmount remote $1 and its /sdcard binds (needs rc_load_creds first)
@@ -167,6 +227,7 @@ unmount_remote() {
   grep -qF " $_mnt fuse.rclone " /proc/mounts || return 0
   rc_call mount/unmount mountPoint="$_mnt" >/dev/null 2>&1
   grep -qF " $_mnt fuse.rclone " /proc/mounts && { fusermount3 -uz "$_mnt" 2>/dev/null || umount -l "$_mnt"; }
+  grep -qF " $_mnt fuse.rclone " /proc/mounts && return 1
   return 0
 }
 

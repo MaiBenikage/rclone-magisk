@@ -6,7 +6,10 @@
 # - If the rclone server died, it is restarted and everything is remounted.
 # Stop it by deleting $RCLONEAUTO_PID (rclone-kill-all does this).
 
+set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
 . "$RCLONEDIR/rc.lib.sh"
+# Bail out instead of running against rclone's default config if env didn't load
+[ -n "$RCLONE_CONFIG" ] || exit 1
 num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
 INTERVAL=$(num "${RCLONE_AUTOMOUNT_INTERVAL:-60}"); [ "$INTERVAL" -lt 10 ] && INTERVAL=60
 RETRY_AFTER=$(num "${RCLONE_AUTOMOUNT_RETRY:-600}")   # back off this long after a failed mount
@@ -103,9 +106,14 @@ check_once() {
 : >"$LOG"
 ROUND=0
 rc_load_creds
+echo $$ >"$RCLONEAUTO_PID"
 L "automount started (every ${INTERVAL}s)"
 while [ -f "$RCLONEAUTO_PID" ]; do
   check_once
+  # Switches reloaded by check_once: honour interval changes and a turned-off watcher
+  [ "$RCLONE_AUTOMOUNT" = "false" ] && break
+  INTERVAL=$(num "${RCLONE_AUTOMOUNT_INTERVAL:-60}"); [ "$INTERVAL" -lt 10 ] && INTERVAL=60
   sleep "$INTERVAL"
 done
+rm -f "$RCLONEAUTO_PID"
 L "automount stopped"

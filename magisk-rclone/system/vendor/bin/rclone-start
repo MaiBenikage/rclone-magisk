@@ -25,11 +25,13 @@ else
   FAIL=1
 fi
 
+# Serialize check-and-start: two concurrent rclone-start runs must not spawn
+# duplicate watchers/sync loops (the PID file only holds the last writer).
+take_lock start.lock 10
 if [ "$RCLONE_AUTOMOUNT" = "true" ]; then
   if pid_is "$RCLONEAUTO_PID" "automount.service.sh"; then
     echo "automount watcher already running."
   else
-    touch "$RCLONEAUTO_PID"
     nohup /system/bin/sh "$RCLONEDIR/automount.service.sh" </dev/null >/dev/null 2>&1 &
     echo $! >"$RCLONEAUTO_PID"
     echo "automount watcher started."
@@ -38,10 +40,15 @@ fi
 if pid_is "$RCLONESYNC_PID" "sync.service.sh"; then
   echo "sync loop already running."
 else
-  touch "$RCLONESYNC_PID"
-  nohup nice -n 19 ionice -c3 /system/bin/sh "$RCLONEDIR/sync.service.sh" </dev/null >/dev/null 2>&1 &
+  # ionice when the device has it; without it the loop would never start (exit 127)
+  if command -v ionice >/dev/null 2>&1; then
+    nohup nice -n 19 ionice -c3 /system/bin/sh "$RCLONEDIR/sync.service.sh" </dev/null >/dev/null 2>&1 &
+  else
+    nohup nice -n 19 /system/bin/sh "$RCLONEDIR/sync.service.sh" </dev/null >/dev/null 2>&1 &
+  fi
   echo $! >"$RCLONESYNC_PID"
   echo "sync loop started."
 fi
+release_lock start.lock
 [ "$FAIL" -gt 99 ] && FAIL=99
 exit $FAIL

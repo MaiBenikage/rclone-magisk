@@ -3,6 +3,18 @@
 RCLONEDIR="${MODPATH:-${RCLONEDIR:-/data/adb/modules/rclone}}"
 RCLONEPROP="$RCLONEDIR/module.prop"
 
+# Source user overrides in conf/env. CR-stripped: mksh does not strip \r, so a
+# CRLF conf/env would break switches (RCLONE_LOGS=false\r never equals "false").
+# Sourced early so RCLONE_LOG_DIR and friends below respect overrides.
+load_conf_env() {
+  _f="$RCLONEDIR/conf/env"
+  [ -f "$_f" ] || return 0
+  _t="$_f.tmp.$$"
+  tr -d '\r' <"$_f" >"$_t" && . "$_t"
+  rm -f "$_t"
+}
+load_conf_env
+
 # Fixed location so boot (service.sh) and the Magisk app (action.sh) agree
 RCLONE_LOG_DIR="${RCLONE_LOG_DIR:-$RCLONEDIR/logs}"
 RCLONE_RCD_PID="${RCLONE_LOG_DIR}/rclone_rcd.pid"
@@ -10,55 +22,54 @@ RCLONESYNC_PID="${RCLONE_LOG_DIR}/rclone_sync.pid"
 RCLONEAUTO_PID="${RCLONE_LOG_DIR}/rclone_automount.pid"
 
 # Auto-mount every remote in rclone.conf as /mnt/rclone-<remote> and /sdcard/<remote>
-RCLONE_AUTOMOUNT=true
-RCLONE_AUTOMOUNT_INTERVAL=60
+RCLONE_AUTOMOUNT="${RCLONE_AUTOMOUNT:-true}"
+RCLONE_AUTOMOUNT_INTERVAL="${RCLONE_AUTOMOUNT_INTERVAL:-60}"
 
 # Remotes whose /sdcard/<remote> folder gets added to Android's media index, so
 # Google Photos / Gallery see it. Space-separated, e.g. "gphotos nas". Off by default:
 # scanning reads every photo and video through the cloud (data + VFS cache).
-RCLONE_MEDIA_SCAN=""
+RCLONE_MEDIA_SCAN="${RCLONE_MEDIA_SCAN:-}"
 # Rescan those remotes every N minutes to pick up new files (0 = only after mounting)
-RCLONE_MEDIA_SCAN_INTERVAL=0
+RCLONE_MEDIA_SCAN_INTERVAL="${RCLONE_MEDIA_SCAN_INTERVAL:-0}"
 
 # Switches. Easiest to flip with the commands instead of editing:
 #   rclone-logs on|off              file logs in $RCLONE_LOG_DIR
 #   rclone-switch <remote> on|off   mount or unmount one remote and keep it that way
-RCLONE_LOGS=true
-RCLONE_DISABLED=""   # space-separated remotes that are never auto-mounted
+RCLONE_LOGS="${RCLONE_LOGS:-true}"
+RCLONE_DISABLED="${RCLONE_DISABLED:-}"   # space-separated remotes that are never auto-mounted
 
-RCLONE_CONFIG_DIR="$RCLONEDIR/conf"
-RCLONE_CONFIG="${RCLONE_CONFIG_DIR}/rclone.conf"
-RCLONESYNC_CONF="$RCLONE_CONFIG_DIR/sync"
-RCLONECOPY_CONF="$RCLONE_CONFIG_DIR/copy"
-RCLONE_CACHE_DIR="/data/local/tmp/rclone"
+RCLONE_CONFIG_DIR="${RCLONE_CONFIG_DIR:-$RCLONEDIR/conf}"
+RCLONE_CONFIG="${RCLONE_CONFIG:-$RCLONE_CONFIG_DIR/rclone.conf}"
+RCLONESYNC_CONF="${RCLONESYNC_CONF:-$RCLONE_CONFIG_DIR/sync}"
+RCLONECOPY_CONF="${RCLONECOPY_CONF:-$RCLONE_CONFIG_DIR/copy}"
+RCLONE_CACHE_DIR="${RCLONE_CACHE_DIR:-$RCLONEDIR/cache}"
 
-RCLONE_MULTI_THREAD_STREAMS=8
-RCLONE_MULTI_THREAD_CHUNK_SIZE=64M
-RCLONE_MULTI_THREAD_CUTOFF=64M
+RCLONE_MULTI_THREAD_STREAMS="${RCLONE_MULTI_THREAD_STREAMS:-8}"
+RCLONE_MULTI_THREAD_CHUNK_SIZE="${RCLONE_MULTI_THREAD_CHUNK_SIZE:-64M}"
+RCLONE_MULTI_THREAD_CUTOFF="${RCLONE_MULTI_THREAD_CUTOFF:-64M}"
 
-RCLONE_ALLOW_OTHER=true
-RCLONE_BUFFER_SIZE=60M
-RCLONE_DIR_CACHE_TIME=10m
-RCLONE_VFS_CACHE_MODE=full
-RCLONE_VFS_CACHE_MAX_AGE=36h
-RCLONE_VFS_CACHE_MAX_SIZE=32G
-RCLONE_VFS_READ_CHUNK_SIZE=4M
-RCLONE_VFS_READ_CHUNK_SIZE_LIMIT=512M
-RCLONE_VFS_READ_CHUNK_STREAMS=2
-RCLONE_VFS_READ_AHEAD=192M
-RCLONE_ATTR_TIMEOUT=3s
-RCLONE_GID=9997
+RCLONE_ALLOW_OTHER="${RCLONE_ALLOW_OTHER:-true}"
+RCLONE_BUFFER_SIZE="${RCLONE_BUFFER_SIZE:-60M}"
+RCLONE_DIR_CACHE_TIME="${RCLONE_DIR_CACHE_TIME:-10m}"
+RCLONE_VFS_CACHE_MODE="${RCLONE_VFS_CACHE_MODE:-full}"
+RCLONE_VFS_CACHE_MAX_AGE="${RCLONE_VFS_CACHE_MAX_AGE:-36h}"
+RCLONE_VFS_CACHE_MAX_SIZE="${RCLONE_VFS_CACHE_MAX_SIZE:-32G}"
+RCLONE_VFS_READ_CHUNK_SIZE="${RCLONE_VFS_READ_CHUNK_SIZE:-4M}"
+RCLONE_VFS_READ_CHUNK_SIZE_LIMIT="${RCLONE_VFS_READ_CHUNK_SIZE_LIMIT:-512M}"
+RCLONE_VFS_READ_CHUNK_STREAMS="${RCLONE_VFS_READ_CHUNK_STREAMS:-2}"
+RCLONE_VFS_READ_AHEAD="${RCLONE_VFS_READ_AHEAD:-192M}"
+RCLONE_ATTR_TIMEOUT="${RCLONE_ATTR_TIMEOUT:-3s}"
+RCLONE_GID="${RCLONE_GID:-9997}"
 
 # rclone server (`rclone gui`, started at boot). It owns every mount, so the Web GUI
 # lists them. Localhost only by default. Set RCLONE_RC_USER / RCLONE_RC_PASS in conf/env
 # for a fixed login; otherwise a random one is generated once and kept in
 # conf/.rc_credentials. RCLONE_RC_* are unset before the server starts.
-RCLONE_RC_ADDR="127.0.0.1:5572"
-RCLONE_API_ADDR="127.0.0.1:5573"
+RCLONE_RC_ADDR="${RCLONE_RC_ADDR:-127.0.0.1:5572}"
+RCLONE_API_ADDR="${RCLONE_API_ADDR:-127.0.0.1:5573}"
 
 # for more info https://rclone.org/docs/#environment-variables
-# override the config in `./conf/env`
-if [ -f "${RCLONE_CONFIG_DIR}/env" ]; then
-  . "${RCLONE_CONFIG_DIR}/env"
-fi
 mkdir -p "$RCLONE_LOG_DIR" 2>/dev/null
+# The VFS cache holds copies of remote files: keep it under the module dir
+# (root-only) instead of the shared /data/local/tmp, and lock it down.
+mkdir -p "$RCLONE_CACHE_DIR" 2>/dev/null; chmod 700 "$RCLONE_CACHE_DIR" 2>/dev/null

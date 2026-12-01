@@ -41,13 +41,19 @@ rc_alive && rc_call mount/unmountall >/dev/null 2>&1
 # Anything left over (mounts from other rclone processes, dead mounts)
 awk '$3 == "fuse.rclone" { print $2 }' /proc/mounts |
 while read -r mp; do
-  fusermount3 -uz "$mp" 2>/dev/null || umount -l "$mp"
-  echo "- unmounted: $mp"
+  if fusermount3 -uz "$mp" 2>/dev/null || umount -l "$mp"; then
+    echo "- unmounted: $mp"
+  else
+    echo "- failed: $mp"
+  fi
 done
 
 echo "Stopping rclone server..."
 if pid_is "$RCLONE_RCD_PID" "rclone.* gui "; then
   kill "$(cat "$RCLONE_RCD_PID")" 2>/dev/null && echo "rclone server stopped."
+else
+  # No (valid) PID file: the server may be running untracked; stop it by pattern
+  pkill -f "rclone.* gui " 2>/dev/null && echo "rclone server stopped."
 fi
 rm -f "$RCLONE_RCD_PID"
 pkill -f "rclone.* mount " 2>/dev/null

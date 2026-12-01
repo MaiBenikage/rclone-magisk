@@ -37,13 +37,15 @@ elif ! printf '%s\n' "$REMOTES" | grep -Fqx -- "$1"; then
   echo "No remote called '$1'. Remotes:"; show; exit 1
 fi
 
-# Rebuild the disabled list (dropping remotes that no longer exist)
+# Rebuild the disabled list (dropping remotes that no longer exist), no duplicates
 NEW=""
 for r in $RCLONE_DISABLED; do
   printf '%s\n' "$REMOTES" | grep -Fqx -- "$r" || continue
-  case " $TARGETS " in *" $r "*) ;; *) NEW="$NEW $r" ;; esac
+  case " $TARGETS " in *" $r "*) ;; *) case " $NEW " in *" $r "*) ;; *) NEW="$NEW $r" ;; esac ;; esac
 done
-[ "$2" = off ] && NEW="$NEW $TARGETS"
+if [ "$2" = off ]; then
+  for t in $TARGETS; do case " $NEW " in *" $t "*) ;; *) NEW="$NEW $t" ;; esac; done
+fi
 NEW=$(echo $NEW)
 set_conf_var RCLONE_DISABLED "$NEW"
 RCLONE_DISABLED=$NEW
@@ -52,7 +54,8 @@ rc_load_creds
 RC=0
 for r in $TARGETS; do
   if [ "$2" = off ]; then
-    unmount_remote "$r"; echo "$r: off (unmounted)"
+    if unmount_remote "$r"; then echo "$r: off (unmounted)"
+    else echo "$r: off, but unmount failed (still mounted)"; RC=1; fi
   else
     if OUT=$(/vendor/bin/rclone-mount "$r" 2>&1); then echo "$r: on (mounted at /sdcard/$r)"
     else echo "$r: on, but not fully mounted yet:"; echo "$OUT" | sed 's/^/    /'; RC=1; fi

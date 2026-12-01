@@ -2,7 +2,10 @@
 # Runs the rclone sync/copy lines in conf/sync and conf/copy every 3 minutes.
 # Started by rclone-start; stop it by deleting $RCLONESYNC_PID (rclone-kill-all does this).
 
+set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
 . "$RCLONEDIR/rc.lib.sh"
+# Bail out instead of running against rclone's default config if env didn't load
+[ -n "$RCLONE_CONFIG" ] || exit 1
 RCLONE_BIN=${RCLONE_BIN:-/vendor/bin/rclone}
 TASK_COUNT=0
 
@@ -14,10 +17,12 @@ run_list() {
     # Strip CR (Windows line endings) and leading whitespace, then skip blanks and comments
     _line=$(printf '%s' "$_line" | tr -d '\r' | sed 's/^[[:space:]]*//')
     case "$_line" in ""|"#"*) continue ;; esac
-    # eval so "quoted paths/with spaces" work (the file is root-only, like a script)
+    # eval so "quoted paths/with spaces" work (the file is root-only, like a script).
+    # Refuse lines that could run code: $(...), backticks, or ; separators.
+    case "$_line" in *'$('*|*'`'*|*';'*) echo "Error: refusing line with command substitution: $_line" >>"$_log"; continue ;; esac
     eval "set -- $_line" 2>/dev/null || { echo "Error: cannot parse line: $_line" >>"$_log"; continue; }
     [ "$#" -eq 0 ] && continue
-    nice -n 19 ionice -c3 "$RCLONE_BIN" --config "$RCLONE_CONFIG" "$_mode" "$@" >>"$_log" 2>&1 </dev/null \
+    run_nice "$RCLONE_BIN" --config "$RCLONE_CONFIG" "$_mode" "$@" >>"$_log" 2>&1 </dev/null \
       || echo "Error: rclone $_mode failed for arguments: $_line" >>"$_log"
     TASK_COUNT=$((TASK_COUNT + 1))
   done <"$_conf"
@@ -25,12 +30,26 @@ run_list() {
 }
 
 sync_all() {
+  # Never overlap with a previous cycle: two rclone syncs to the same
+  # destination can delete/upload over each other.
+  _slock="$RCLONE_RUN_DIR/sync.lock"
+  if ! mkdir "$_slock" 2>/dev/null; then
+    if pid_is "$_slock/pid" "sync.service.sh"; then
+      echo "Previous sync still running, skipping this cycle" >>"$SYNC_LOG"
+      return 0
+    fi
+    rmdir "$_slock" 2>/dev/null   # stale lock from a killed run
+    mkdir "$_slock" 2>/dev/null || return 0
+  fi
+  echo $$ >"$_slock/pid"
   TASK_COUNT=0
   unset RCLONE_RC
   run_list sync "$RCLONESYNC_CONF" "$SYNC_LOG"
   run_list copy "$RCLONECOPY_CONF" "$COPY_LOG"
+  rmdir "$_slock"
 }
 
+echo $$ >"$RCLONESYNC_PID"
 while [ -f "$RCLONESYNC_PID" ]; do
   reload_switches
   SYNC_LOG=$(logpath rclone_sync.log)

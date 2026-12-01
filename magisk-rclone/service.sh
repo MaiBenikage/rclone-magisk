@@ -20,11 +20,16 @@ set_status() {
 }
 set_status ""
 
-# PID files survive a reboot but the PIDs don't (and may be reused): drop them
+# PID files survive a reboot but the PIDs don't (and may be reused): drop them.
+# Mediascan locks live on tmpfs too, but a killed scan's lock survives until reboot.
 rm -f "$RCLONE_RCD_PID" "$RCLONEAUTO_PID" "$RCLONESYNC_PID"
-rm -rf "$RCLONE_LOG_DIR"/.mediascan-*.lock "$RCLONE_LOG_DIR/.automount-failed"
+rm -rf "$RCLONE_RUN_DIR"/mediascan-*.lock
 
-until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 5; done
+COUNT=0
+until [ "$(getprop sys.boot_completed)" = "1" ] || [ "$COUNT" -ge 120 ]; do
+  COUNT=$((COUNT + 1))
+  sleep 5
+done
 # Internal storage is only readable after the first unlock. Wait up to 30 min for it;
 # if it takes longer, the watcher adds the /sdcard folders once it's there.
 COUNT=0
@@ -32,7 +37,11 @@ until [ -d /data/media/0/Android ] || [ "$COUNT" -ge 180 ]; do
   COUNT=$((COUNT + 1))
   sleep 10
 done
-L "system is ready after ${COUNT} checks. Starting the mounting process."
+if [ "$COUNT" -ge 180 ]; then
+  L "internal storage not ready after 30 min; mounts start anyway, /sdcard folders added later."
+else
+  L "system is ready after ${COUNT} checks. Starting the mounting process."
+fi
 
 L "starting rclone server, mounts and automount watcher"
 /vendor/bin/rclone-start >>"$(logpath service.log)" 2>&1
@@ -46,6 +55,9 @@ elif [ ! -f "$RCLONE_CONFIG" ]; then
 elif [ "$RC" -eq 0 ] && [ "$COUNT" -lt 180 ]; then
   L "all remotes mounted successfully."
   set_status "🚀| "
+elif [ "$RC" -eq 0 ]; then
+  L "all remotes mounted; internal storage was not ready, the watcher will add /sdcard folders."
+  set_status "⚠️| "
 else
   L "$RC remote(s) failed to mount."
   set_status "⚠️| "

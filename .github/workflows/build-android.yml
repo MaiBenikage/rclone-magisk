@@ -36,8 +36,17 @@ jobs:
           CURRENT_RCLONE=$(cat rclone.version)
           echo "Current module version: $CURRENT_VERSION (rclone $CURRENT_RCLONE)"
 
-          git show HEAD~1:magisk-rclone/module.prop > /tmp/old_module.prop 2>/dev/null || echo "version=" > /tmp/old_module.prop
-          git show HEAD~1:rclone.version > /tmp/old_rclone.version 2>/dev/null || echo "" > /tmp/old_rclone.version
+          # Compare against the tip before this push, not HEAD~1: a push with
+          # several commits would otherwise miss a bump made in an earlier one.
+          BEFORE="${{ github.event.before }}"
+          if [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || [ -z "$BEFORE" ]; then
+            echo "version=" > /tmp/old_module.prop
+            echo "" > /tmp/old_rclone.version
+          else
+            git fetch --depth 1 origin "$BEFORE" 2>/dev/null || true
+            git show "$BEFORE:magisk-rclone/module.prop" > /tmp/old_module.prop 2>/dev/null || echo "version=" > /tmp/old_module.prop
+            git show "$BEFORE:rclone.version" > /tmp/old_rclone.version 2>/dev/null || echo "" > /tmp/old_rclone.version
+          fi
           PREVIOUS_VERSION=$(grep -oP '^version=\Kv.*' /tmp/old_module.prop || echo "")
           PREVIOUS_RCLONE=$(cat /tmp/old_rclone.version || echo "")
           echo "Previous module version: $PREVIOUS_VERSION (rclone $PREVIOUS_RCLONE)"
@@ -188,5 +197,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "$TAG_NAME" *.zip --clobber
-          gh release upload "$TAG_NAME" update*.json --clobber
+          # A manually pushed tag has no release yet; uploading would fail the job
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" *.zip --clobber
+            gh release upload "$TAG_NAME" update*.json --clobber
+          else
+            echo "No release $TAG_NAME yet, skipping upload"
+          fi

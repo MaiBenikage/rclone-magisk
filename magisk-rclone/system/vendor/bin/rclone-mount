@@ -32,11 +32,9 @@ BINDS=$(bind_targets "$NAME")
 
 rcd_start || exit 1
 
-NEW_MOUNT=0
 if is_mounted "$MNT_DIR" && is_alive "$MNT_DIR"; then
   echo "$NAME already mounted at $MNT_DIR"
 else
-  NEW_MOUNT=1
   # Clean up a dead mount and its stale binds (e.g. after a server restart)
   for B in $BINDS "/data/media/0/$NAME"; do is_mounted "$B" && umount -l "$B" 2>/dev/null; done
   if is_mounted "$MNT_DIR"; then
@@ -58,8 +56,10 @@ else
 fi
 
 if [ -z "$BINDS" ] || [ ! -d /data/media/0/Android ]; then
+  # Mount itself succeeded; only the /sdcard bind is deferred (the watcher adds
+  # it after unlock). Exit 0 so callers don't count this as a failed mount.
   echo "- internal storage not ready (phone not unlocked yet?); /sdcard/$NAME will be added later"
-  exit 2
+  exit 0
 fi
 
 # Backing directory on internal storage so the name shows up in /sdcard
@@ -74,7 +74,7 @@ if [ "$OUR_BIND_LIVE" = 0 ] && ! is_mounted "$MEDIA_ENDPOINT" \
   {
     echo "- /sdcard/$NAME already exists with your own files in it; not covering it."
     echo "  Rename the remote, or move those files. The remote stays mounted at $MNT_DIR."
-    exit 4
+    exit 0
   }
 fi
 mkdir -p "$MEDIA_ENDPOINT"

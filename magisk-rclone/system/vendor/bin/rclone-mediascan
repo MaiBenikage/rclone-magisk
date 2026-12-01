@@ -20,19 +20,27 @@ for NAME in "$@"; do
     echo "$(date '+%F %T') skip $NAME: not mounted"; RC=1; continue
   fi
   if ! mkdir "$LOCK" 2>/dev/null; then
-    echo "$(date '+%F %T') skip $NAME: a scan is already running"; continue
+    # Break a stale lock left by a killed scan; keep a live one
+    if pid_is "$LOCK/pid" "rclone-mediascan"; then
+      echo "$(date '+%F %T') skip $NAME: a scan is already running"; continue
+    fi
+    rmdir "$LOCK" 2>/dev/null
+    mkdir "$LOCK" 2>/dev/null || { echo "$(date '+%F %T') skip $NAME: a scan is already running"; continue; }
   fi
+  echo $$ >"$LOCK/pid"
   echo "$(date '+%F %T') scanning $P ..."
   # MediaProvider's scan_file call scans a folder recursively (Android 11+);
   # fall back to the legacy broadcast on older Android.
+  _scan_ok=0
   if nice -n 19 content call --uri content://media/ --method scan_file --arg "$P" >/dev/null 2>&1; then
-    echo "$(date '+%F %T') done: $NAME"
+    echo "$(date '+%F %T') done: $NAME"; _scan_ok=1
   elif am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$P" >/dev/null 2>&1; then
-    echo "$(date '+%F %T') requested via broadcast: $NAME"
+    echo "$(date '+%F %T') requested via broadcast: $NAME"; _scan_ok=1
   else
     echo "$(date '+%F %T') failed: $NAME"; RC=1
   fi
-  date +%s >"$RCLONE_LOG_DIR/.mediascan-$NAME.last"
+  # Only a successful scan counts: a failed one must be retried next interval
+  [ "$_scan_ok" = 1 ] && date +%s >"$RCLONE_LOG_DIR/.mediascan-$NAME.last"
   rmdir "$LOCK"
 done
 exit $RC
