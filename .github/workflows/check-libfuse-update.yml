@@ -1,0 +1,137 @@
+name: Check libfuse Updates
+
+on:
+  schedule:
+    # Run monthly on the 1st at 10:00 UTC
+    - cron: '0 10 1 * *'
+  workflow_dispatch: # Allow manual trigger
+
+jobs:
+  check-updates:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Check for new libfuse release
+        id: check_release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT_VERSION=$(git -C libfuse describe --tags --abbrev=0)
+          echo "Current pinned libfuse: $CURRENT_VERSION"
+
+          echo "Fetching latest libfuse release from GitHub API..."
+          for i in {1..3}; do
+            RELEASE_INFO=$(curl -s --fail --connect-timeout 30 --max-time 60 \
+              -H "Accept: application/vnd.github.v3+json" \
+              -H "Authorization: token $GITHUB_TOKEN" \
+              -H "User-Agent: rclone-magisk-libfuse-checker" \
+              "https://api.github.com/repos/libfuse/libfuse/releases/latest") && break
+            echo "Attempt $i failed, retrying in 10 seconds..."
+            sleep 10
+          done
+
+          if [ -z "$RELEASE_INFO" ]; then
+            echo "❌ Failed to fetch release information from GitHub API"
+            echo "update_needed=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          LATEST_RELEASE=$(echo "$RELEASE_INFO" | jq -r '.tag_name')
+          echo "Latest release: $LATEST_RELEASE"
+
+          if [ -z "$LATEST_RELEASE" ] || [ "$LATEST_RELEASE" = "null" ]; then
+            echo "❌ Failed to parse latest release version"
+            echo "update_needed=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          if [[ ! "$LATEST_RELEASE" =~ ^fuse-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "❌ Invalid version format: $LATEST_RELEASE"
+            echo "update_needed=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          if [ "$CURRENT_VERSION" != "$LATEST_RELEASE" ]; then
+            echo "✅ New version available: $LATEST_RELEASE"
+            echo "new_version=$LATEST_RELEASE" >> $GITHUB_OUTPUT
+            echo "current_version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+            echo "update_needed=true" >> $GITHUB_OUTPUT
+
+            RELEASE_URL=$(echo "$RELEASE_INFO" | jq -r '.html_url')
+            RELEASE_DATE=$(echo "$RELEASE_INFO" | jq -r '.published_at')
+            echo "release_url=$RELEASE_URL" >> $GITHUB_OUTPUT
+            echo "release_date=$RELEASE_DATE" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ No update needed - already at latest release"
+            echo "update_needed=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Check if an issue already exists
+        if: steps.check_release.outputs.update_needed == 'true'
+        id: check_issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NEW_VERSION="${{ steps.check_release.outputs.new_version }}"
+          EXISTING=$(gh issue list --search "libfuse $NEW_VERSION in:title" --state open --json number --jq 'length')
+          if [ "$EXISTING" != "0" ]; then
+            echo "An open issue for $NEW_VERSION already exists, skipping"
+            echo "issue_exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "No open issue for $NEW_VERSION"
+            echo "issue_exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create tracking issue
+        if: steps.check_release.outputs.update_needed == 'true' && steps.check_issue.outputs.issue_exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NEW_VERSION="${{ steps.check_release.outputs.new_version }}"
+          CURRENT_VERSION="${{ steps.check_release.outputs.current_version }}"
+
+          gh issue create \
+            --title "libfuse $NEW_VERSION available (current: $CURRENT_VERSION)" \
+            --body "## libfuse Update Available
+
+          **Current pin:** \`$CURRENT_VERSION\`
+          **New release:** \`$NEW_VERSION\`
+          **Release date:** ${{ steps.check_release.outputs.release_date }}
+          **Release URL:** ${{ steps.check_release.outputs.release_url }}
+
+          ### Before upgrading
+
+          - [ ] Read the changelog: does anything touch \`fusermount3\` / \`mount_util.c\`?
+          - [ ] Re-port the patches in \`patch-libfuse3/\` to the new version (check \`lib-fuse_loop_mt.c\` and \`lib-fuse_i.h\` first - they broke going 3.16.1 -> 3.18.3)
+          - [ ] Open a trial branch, update the \`libfuse\` submodule pin and \`.gitmodules\` branch if the release is on a new branch
+          - [ ] Verify the CI arm64 build passes and the built \`fusermount3\` reports the new version
+          - [ ] Test on-device (mount / unmount paths) before merging
+
+          ### Notes
+
+          This module only ships the \`fusermount3\` binary, used for unmounts with a \`umount -l\` fallback. Most upstream libfuse changes (io-uring, statx, examples) do not affect it, so an upgrade is only worth it when the release fixes something in \`fusermount3\` or a new branch is worth tracking.
+
+          ---
+          *This issue was automatically created by the monthly libfuse update checker. It changes no code.*"
+
+      - name: Summary
+        if: steps.check_release.outputs.update_needed == 'true'
+        run: |
+          echo "✅ Tracking issue created (or already existed) for libfuse update"
+          echo "   From: ${{ steps.check_release.outputs.current_version }}"
+          echo "   To: ${{ steps.check_release.outputs.new_version }}"
+          echo "   Release URL: ${{ steps.check_release.outputs.release_url }}"
+
+      - name: No Update Needed
+        if: steps.check_release.outputs.update_needed == 'false'
+        run: |
+          CURRENT_VERSION=$(git -C libfuse describe --tags --abbrev=0)
+          echo "ℹ️ libfuse is already up to date (Current: $CURRENT_VERSION)"
+          echo "   No action required - workflow completed successfully"

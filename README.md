@@ -143,6 +143,10 @@ A daily workflow checks for new Rclone releases and creates a pull request updat
 
 每日自动检查 Rclone 新版本并创建更新 PR（更新 `rclone.version` 并递增 `versionCode`）。推送到 `main` 的版本变化会构建模块并创建 GitHub Release，Magisk 通过 `updateJson` 获取更新。
 
+A monthly workflow checks for new libfuse releases and opens a tracking issue when one is available. It changes no code: libfuse upgrades need the patches in `patch-libfuse3/` re-ported by hand, so they are done deliberately, not automatically.
+
+每月检查一次 libfuse 新版本，有新版时开一个跟踪 issue，不改任何代码：libfuse 升级需要手工重写 `patch-libfuse3/` 里的补丁，所以只提醒、不自动改。
+
 ## Contributing / 贡献
 
 Contributions are welcome! Please ensure that your changes are well-documented and tested.

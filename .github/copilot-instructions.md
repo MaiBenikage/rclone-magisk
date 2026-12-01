@@ -97,6 +97,11 @@ This repository builds a Magisk module that integrates Rclone with FUSE support 
 - Checks for new rclone releases via GitHub API
 - Automatically creates a PR updating `rclone.version` and incrementing `versionCode` if newer version found
 
+### check-libfuse-update.yml
+- Runs monthly on the 1st at 10:00 UTC
+- Checks for new libfuse releases via GitHub API
+- Opens a tracking issue when a newer release exists; changes no code (libfuse upgrades need the patches in `patch-libfuse3/` re-ported by hand)
+
 ## Coding Conventions
 
 ### Shell Scripts
