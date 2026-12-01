@@ -1,4 +1,4 @@
 [submodule "libfuse"]
 	path = libfuse
 	url = https://github.com/libfuse/libfuse.git
-	branch = fuse-3.17.x
+	branch = fuse-3.18.x

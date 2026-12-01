@@ -134,7 +134,7 @@ The repo does not commit the `rclone` / `fusermount3` binaries. CI downloads rcl
 
 - Bundled rclone version: `rclone.version` (currently v1.76.0)
 - Module version: `magisk-rclone/module.prop` (`version` / `versionCode`, currently v1.8 / 48)
-- `fusermount3` is built from the `libfuse` submodule (`fuse-3.17.x` branch) with `patch.sh` applied, same as the reference repo
+- `fusermount3` is built from the `libfuse` submodule (`fuse-3.18.x` branch, 3.18.3) with `patch.sh` applied (Android port of the reference repo's patches)
 - Output: `rclone-magisk_arm64-v8a.zip` and `update-arm64-v8a.json` (Magisk update channel)
 
 ## Automated Updates / 自动更新
