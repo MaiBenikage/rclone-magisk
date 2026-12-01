@@ -1,0 +1,54 @@
+#!/system/bin/sh
+# Stops everything: automount watcher, sync loop, all mounts and the rclone server.
+# Bring it back with: rclone-start
+set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
+. "$RCLONEDIR/rc.lib.sh"
+ensure_global_ns /vendor/bin/rclone-kill-all "$@"
+rc_load_creds
+
+# Stop the watcher first, or it would remount everything within a minute.
+# Only kill PIDs that really are our processes (PIDs get reused after a reboot).
+if [ -f "$RCLONEAUTO_PID" ]; then
+  if pid_is "$RCLONEAUTO_PID" "automount.service.sh"; then
+    APID=$(cat "$RCLONEAUTO_PID")
+    # Freeze it first so it can't start anything new, then stop what it is running
+    kill -STOP "$APID" 2>/dev/null
+    pkill -P "$APID" 2>/dev/null                 # a mount it is doing right now
+    kill "$APID" 2>/dev/null; kill -CONT "$APID" 2>/dev/null
+    echo "automount watcher stopped."
+  fi
+  rm -f "$RCLONEAUTO_PID"
+fi
+if [ -f "$RCLONESYNC_PID" ]; then
+  if pid_is "$RCLONESYNC_PID" "sync.service.sh"; then
+    SPID=$(cat "$RCLONESYNC_PID")
+    kill -STOP "$SPID" 2>/dev/null
+    pkill -P "$SPID" 2>/dev/null                 # a sync/copy that is running right now
+    kill "$SPID" 2>/dev/null; kill -CONT "$SPID" 2>/dev/null
+    echo "sync loop stopped."
+  fi
+  rm -f "$RCLONESYNC_PID"
+fi
+
+echo "Removing /sdcard bind mounts..."
+awk '$3 == "fuse.rclone" && ($2 ~ "/emulated/0/" || $2 ~ "^/data/media/0/") { print $2 }' /proc/mounts |
+while read -r mp; do
+  umount -l "$mp" && echo "- unbound: $mp" || echo "- failed: $mp"
+done
+
+echo "Unmounting rclone mounts..."
+rc_alive && rc_call mount/unmountall >/dev/null 2>&1
+# Anything left over (mounts from other rclone processes, dead mounts)
+awk '$3 == "fuse.rclone" { print $2 }' /proc/mounts |
+while read -r mp; do
+  fusermount3 -uz "$mp" 2>/dev/null || umount -l "$mp"
+  echo "- unmounted: $mp"
+done
+
+echo "Stopping rclone server..."
+if pid_is "$RCLONE_RCD_PID" "rclone.* gui "; then
+  kill "$(cat "$RCLONE_RCD_PID")" 2>/dev/null && echo "rclone server stopped."
+fi
+rm -f "$RCLONE_RCD_PID"
+pkill -f "rclone.* mount " 2>/dev/null
+echo "Done. Run rclone-start to bring everything back."

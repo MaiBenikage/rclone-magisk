@@ -1,0 +1,8 @@
+#!/system/bin/sh
+#load environment file
+set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
+
+[ "$(id -u)" = 0 ] || { echo "Needs root: run it as  su -c $(basename "$0")" >&2; exit 1; }
+[ -n "$RCLONE_RC" ] && unset RCLONE_RC
+
+/vendor/bin/rclone --config "$RCLONE_CONFIG" config "$@"

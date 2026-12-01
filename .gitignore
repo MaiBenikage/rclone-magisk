@@ -1,0 +1,10 @@
+
+output/
+libfuse-android-output/
+rclone-magisk_*/
+magisk-rclone_*/
+*.zip
+update-*.json
+# Binaries are fetched / built by CI, never committed
+magisk-rclone/system/vendor/bin/rclone
+magisk-rclone/system/vendor/bin/fusermount3

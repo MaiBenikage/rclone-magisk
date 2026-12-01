@@ -1,0 +1,47 @@
+#!/system/bin/sh
+# Starts the rclone server, mounts every remote, starts the automount watcher and sync loop.
+# Safe to run repeatedly. Used by service.sh at boot.
+# Exit: 0 = all mounted, N = N remotes failed, 100 = server failed to start
+set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
+. "$RCLONEDIR/rc.lib.sh"
+ensure_global_ns /vendor/bin/rclone-start "$@"
+
+rcd_start || exit 100
+
+FAIL=0
+if REMOTES=$(list_remotes); then
+  NL='
+'
+  OLDIFS=$IFS; IFS=$NL
+  for remote in $REMOTES; do
+    IFS=$OLDIFS
+    case "$remote" in *" "*|*"	"*|*/*) echo "'$remote' has spaces in its name, skipping"; continue ;; esac
+    is_disabled "$remote" && { echo "$remote is switched off, skipping"; continue; }
+    /vendor/bin/rclone-mount "$remote" || FAIL=$((FAIL + 1))
+  done
+  IFS=$OLDIFS
+else
+  echo "could not read remotes from $RCLONE_CONFIG"
+  FAIL=1
+fi
+
+if [ "$RCLONE_AUTOMOUNT" = "true" ]; then
+  if pid_is "$RCLONEAUTO_PID" "automount.service.sh"; then
+    echo "automount watcher already running."
+  else
+    touch "$RCLONEAUTO_PID"
+    nohup /system/bin/sh "$RCLONEDIR/automount.service.sh" </dev/null >/dev/null 2>&1 &
+    echo $! >"$RCLONEAUTO_PID"
+    echo "automount watcher started."
+  fi
+fi
+if pid_is "$RCLONESYNC_PID" "sync.service.sh"; then
+  echo "sync loop already running."
+else
+  touch "$RCLONESYNC_PID"
+  nohup nice -n 19 ionice -c3 /system/bin/sh "$RCLONEDIR/sync.service.sh" </dev/null >/dev/null 2>&1 &
+  echo $! >"$RCLONESYNC_PID"
+  echo "sync loop started."
+fi
+[ "$FAIL" -gt 99 ] && FAIL=99
+exit $FAIL

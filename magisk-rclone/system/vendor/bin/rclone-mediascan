@@ -1,0 +1,38 @@
+#!/system/bin/sh
+# Usage: rclone-mediascan [remote ...]
+# Adds /sdcard/<remote> to Android's media index (Google Photos, Gallery).
+# With no arguments, scans every remote listed in RCLONE_MEDIA_SCAN.
+set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
+. "$RCLONEDIR/rc.lib.sh"
+need_root
+
+[ $# -eq 0 ] && set -- $RCLONE_MEDIA_SCAN
+if [ $# -eq 0 ]; then
+  echo "Usage: $0 <remote> [remote ...]  (or set RCLONE_MEDIA_SCAN in conf/env)"
+  exit 1
+fi
+
+RC=0
+for NAME in "$@"; do
+  P="/storage/emulated/0/$NAME"
+  LOCK="$RCLONE_RUN_DIR/mediascan-$NAME.lock"   # tmpfs: cleared on reboot
+  if ! grep -qF " /mnt/rclone-$NAME fuse.rclone " /proc/mounts; then
+    echo "$(date '+%F %T') skip $NAME: not mounted"; RC=1; continue
+  fi
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    echo "$(date '+%F %T') skip $NAME: a scan is already running"; continue
+  fi
+  echo "$(date '+%F %T') scanning $P ..."
+  # MediaProvider's scan_file call scans a folder recursively (Android 11+);
+  # fall back to the legacy broadcast on older Android.
+  if nice -n 19 content call --uri content://media/ --method scan_file --arg "$P" >/dev/null 2>&1; then
+    echo "$(date '+%F %T') done: $NAME"
+  elif am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$P" >/dev/null 2>&1; then
+    echo "$(date '+%F %T') requested via broadcast: $NAME"
+  else
+    echo "$(date '+%F %T') failed: $NAME"; RC=1
+  fi
+  date +%s >"$RCLONE_LOG_DIR/.mediascan-$NAME.last"
+  rmdir "$LOCK"
+done
+exit $RC

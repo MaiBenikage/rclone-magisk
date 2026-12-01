@@ -1,0 +1,7 @@
+#!/system/bin/sh
+# Prints the Web GUI login link (starting the rclone server if it isn't running).
+set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
+. "$RCLONEDIR/rc.lib.sh"
+ensure_global_ns /vendor/bin/rclone-web "$@"
+rcd_start || exit 1
+echo "Web GUI: $(rc_login_url)"

@@ -1,0 +1,104 @@
+#!/system/bin/sh
+# Usage: rclone-mount <remote> [extra mount/mount rc params, e.g. vfsOpt='{"CacheMode":"off"}']
+# Mounts <remote>: at /mnt/rclone-<remote> through the module's rclone server
+# (so the Web GUI lists it) and exposes it as /sdcard/<remote>.
+set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
+. "$RCLONEDIR/rc.lib.sh"
+ensure_global_ns /vendor/bin/rclone-mount "$@"
+
+NAME=$1
+if [ -z "$NAME" ]; then
+  echo "Usage: $0 <name> [extra mount/mount rc params]"
+  echo "Mounts the rclone remote <name>: and exposes it at /sdcard/<name>"
+  exit 1
+fi
+shift
+case "$NAME" in
+  *" "*|*"	"*|*/*) echo "Remote name '$NAME' has spaces or slashes; rename it to mount it here."; exit 1 ;;
+esac
+
+if is_disabled "$NAME"; then
+  echo "$NAME is switched off. Turn it on with: rclone-switch $NAME on"
+  exit 3
+fi
+
+is_mounted() { grep -qF " $1 fuse.rclone " /proc/mounts; }
+# stat is answered locally; a dead FUSE mount fails it at once (ENOTCONN),
+# while a live one with no network does not (unlike ls, which would hang/fail)
+is_alive() { stat "$1" >/dev/null 2>&1; }
+
+MNT_DIR="/mnt/rclone-$NAME"
+BINDS=$(bind_targets "$NAME")
+
+rcd_start || exit 1
+
+NEW_MOUNT=0
+if is_mounted "$MNT_DIR" && is_alive "$MNT_DIR"; then
+  echo "$NAME already mounted at $MNT_DIR"
+else
+  NEW_MOUNT=1
+  # Clean up a dead mount and its stale binds (e.g. after a server restart)
+  for B in $BINDS "/data/media/0/$NAME"; do is_mounted "$B" && umount -l "$B" 2>/dev/null; done
+  if is_mounted "$MNT_DIR"; then
+    rc_call mount/unmount mountPoint="$MNT_DIR" >/dev/null 2>&1
+    is_mounted "$MNT_DIR" && { fusermount3 -uz "$MNT_DIR" 2>/dev/null || umount -l "$MNT_DIR" 2>/dev/null; }
+  fi
+  mkdir -p "$MNT_DIR"
+
+  # Other VFS/mount settings come from env (RCLONE_VFS_*, etc.) as the server's defaults
+  OUT=$(rc_call mount/mount fs="$NAME:" mountPoint="$MNT_DIR" mountType=mount \
+    mountOpt='{"AllowOther":true}' \
+    vfsOpt="{\"GID\":${RCLONE_GID:-9997},\"DirPerms\":\"0771\",\"FilePerms\":\"0660\",\"Umask\":0}" \
+    "$@" 2>&1) || {
+    echo "Mount failed: $NAME"
+    echo "$OUT"
+    exit 1
+  }
+  echo "mounted $NAME: at $MNT_DIR"
+fi
+
+if [ -z "$BINDS" ] || [ ! -d /data/media/0/Android ]; then
+  echo "- internal storage not ready (phone not unlocked yet?); /sdcard/$NAME will be added later"
+  exit 2
+fi
+
+# Backing directory on internal storage so the name shows up in /sdcard
+MEDIA_ENDPOINT="/data/media/0/$NAME"
+# Never cover a real folder that has files in it (e.g. a remote called DCIM or Download).
+# Hidden entries (.thumbnails, .nomedia) that Android may leave behind are ignored.
+# (If one of our binds is already live, what's listed there is the remote itself.)
+OUR_BIND_LIVE=0
+for B in $BINDS; do is_mounted "$B" && is_alive "$B" && OUR_BIND_LIVE=1; done
+if [ "$OUR_BIND_LIVE" = 0 ] && ! is_mounted "$MEDIA_ENDPOINT" \
+   && [ -n "$(ls "$MEDIA_ENDPOINT" 2>/dev/null)" ]; then
+  {
+    echo "- /sdcard/$NAME already exists with your own files in it; not covering it."
+    echo "  Rename the remote, or move those files. The remote stays mounted at $MNT_DIR."
+    exit 4
+  }
+fi
+mkdir -p "$MEDIA_ENDPOINT"
+chown media_rw:media_rw "$MEDIA_ENDPOINT"
+
+RC=0
+NEW_BIND=0
+for B in $BINDS; do
+  if is_mounted "$B"; then
+    is_alive "$B" && continue
+    umount -l "$B" 2>/dev/null                 # stale bind of an old mount
+  fi
+  mkdir -p "$B" || { echo "Failed to prepare $B"; RC=1; continue; }
+  if mount --bind "$MNT_DIR" "$B"; then echo "- bound: $B"; NEW_BIND=1; else RC=1; fi
+done
+
+# Opt-in: add the folder to Android's media index (Google Photos, Gallery)
+# (when /sdcard/<name> was just created: new mount, or storage became available later)
+if [ "$NEW_BIND" -eq 1 ] && [ "$RC" -eq 0 ]; then
+  case " $RCLONE_MEDIA_SCAN " in
+    *" $NAME "*)
+      echo "- media scan queued for $NAME"
+      nohup /vendor/bin/rclone-mediascan "$NAME" </dev/null >>"$(logpath mediascan.log)" 2>&1 &
+      ;;
+  esac
+fi
+exit $RC

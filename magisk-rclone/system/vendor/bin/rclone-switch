@@ -1,0 +1,61 @@
+#!/system/bin/sh
+# Turn auto-mounting of one remote on or off. The choice is saved in conf/env
+# (RCLONE_DISABLED) and survives reboots.
+#   rclone-switch                   list every remote with its switch and mount state
+#   rclone-switch <remote> off      unmount it now and stop auto-mounting it
+#   rclone-switch <remote> on       mount it now and auto-mount it again
+#   rclone-switch all on|off        the same for every remote
+set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
+. "$RCLONEDIR/rc.lib.sh"
+ensure_global_ns /vendor/bin/rclone-switch "$@"
+reload_switches
+
+REMOTES=$(list_remotes) || { echo "Could not read remotes from $RCLONE_CONFIG"; exit 1; }
+# Names with spaces can't be mounted by this module, so they can't be switched either
+REMOTES=$(printf '%s\n' "$REMOTES" | grep -v '[[:space:]]')
+
+show() {
+  if [ -z "$REMOTES" ]; then echo "No remotes configured yet."; return; fi
+  printf '%-20s %-6s %s\n' REMOTE SWITCH STATE
+  printf '%s\n' "$REMOTES" | while IFS= read -r r; do
+    [ -z "$r" ] && continue
+    sw=on; is_disabled "$r" && sw=off
+    if grep -qF " /mnt/rclone-$r fuse.rclone " /proc/mounts; then st="mounted at /sdcard/$r"; else st="not mounted"; fi
+    printf '%-20s %-6s %s\n' "$r" "$sw" "$st"
+  done
+}
+
+if [ $# -eq 0 ]; then show; exit 0; fi
+if [ $# -ne 2 ] || { [ "$2" != on ] && [ "$2" != off ]; }; then
+  echo "Usage: rclone-switch [<remote>|all on|off]"; exit 1
+fi
+
+TARGETS=$1
+if [ "$1" = all ]; then
+  TARGETS=$(printf '%s\n' "$REMOTES" | tr '\n' ' ')
+elif ! printf '%s\n' "$REMOTES" | grep -Fqx -- "$1"; then
+  echo "No remote called '$1'. Remotes:"; show; exit 1
+fi
+
+# Rebuild the disabled list (dropping remotes that no longer exist)
+NEW=""
+for r in $RCLONE_DISABLED; do
+  printf '%s\n' "$REMOTES" | grep -Fqx -- "$r" || continue
+  case " $TARGETS " in *" $r "*) ;; *) NEW="$NEW $r" ;; esac
+done
+[ "$2" = off ] && NEW="$NEW $TARGETS"
+NEW=$(echo $NEW)
+set_conf_var RCLONE_DISABLED "$NEW"
+RCLONE_DISABLED=$NEW
+
+rc_load_creds
+RC=0
+for r in $TARGETS; do
+  if [ "$2" = off ]; then
+    unmount_remote "$r"; echo "$r: off (unmounted)"
+  else
+    if OUT=$(/vendor/bin/rclone-mount "$r" 2>&1); then echo "$r: on (mounted at /sdcard/$r)"
+    else echo "$r: on, but not fully mounted yet:"; echo "$OUT" | sed 's/^/    /'; RC=1; fi
+  fi
+done
+exit $RC

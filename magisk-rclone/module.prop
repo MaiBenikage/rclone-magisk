@@ -1,0 +1,7 @@
+id=rclone
+name=RClone
+version=v1.8
+versionCode=48
+author=MaiBenikage
+description=Magisk module to manage rclone mounts automatically on boot and during operation.
+updateJson=https://github.com/MaiBenikage/rclone-magisk/releases/latest/download/update-arm64-v8a.json

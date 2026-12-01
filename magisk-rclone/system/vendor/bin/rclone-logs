@@ -1,0 +1,20 @@
+#!/system/bin/sh
+# Turn the module's log files on or off (saved in conf/env as RCLONE_LOGS).
+#   rclone-logs          show the current setting
+#   rclone-logs off      stop writing logs and empty the existing ones
+#   rclone-logs on       write logs again
+# Takes effect within a minute; no reboot or remount needed.
+set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
+. "$RCLONEDIR/rc.lib.sh"
+need_root
+reload_switches
+
+case "$1" in
+  "")  echo "Logs are $( [ "$RCLONE_LOGS" = false ] && echo off || echo on ) ($RCLONE_LOG_DIR)" ;;
+  off) set_conf_var RCLONE_LOGS false
+       for f in "$RCLONE_LOG_DIR"/*.log; do [ -f "$f" ] && : >"$f"; done
+       echo "Logs off. Existing logs emptied." ;;
+  on)  set_conf_var RCLONE_LOGS true
+       echo "Logs on. Note: the server log resumes after the next reboot or rclone-start." ;;
+  *)   echo "Usage: rclone-logs [on|off]"; exit 1 ;;
+esac
