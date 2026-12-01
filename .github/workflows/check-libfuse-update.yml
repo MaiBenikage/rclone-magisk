@@ -23,6 +23,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # The checkout fetches the submodule without tags, so describe
+          # would fail with "No names found". Fetch tags first.
+          git -C libfuse fetch --tags --quiet origin
           CURRENT_VERSION=$(git -C libfuse describe --tags --abbrev=0)
           echo "Current pinned libfuse: $CURRENT_VERSION"
 
