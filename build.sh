@@ -39,7 +39,7 @@ sed -i "s|^updateJson=.*|updateJson=$UPDATE_JSON_URL|" "rclone-magisk_$ABI/modul
 # Generate the Magisk update.json for this ABI
 cat <<EOF > "update-$ABI.json"
 {
-  "version": "$MODULE_VERSION",
+  "version": "$TAG_NAME",
   "versionCode": $VERSION_CODE,
   "zipUrl": "https://github.com/MaiBenikage/rclone-magisk/releases/download/$TAG_NAME/rclone-magisk_$ABI.zip",
   "changelog": "https://github.com/MaiBenikage/rclone-magisk/releases/tag/$TAG_NAME"

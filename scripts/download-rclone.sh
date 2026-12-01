@@ -31,7 +31,7 @@ RCLONE_URL="https://beta.rclone.org/${RCLONE_VERSION}/testbuilds/${FILENAME}"
 
 echo "- 下载 rclone: $RCLONE_URL"
 TMP_GZ="/tmp/rclone.gz"
-curl -L "$RCLONE_URL" -o "$TMP_GZ" || abort "! 下载失败"
+curl -fL --retry 3 "$RCLONE_URL" -o "$TMP_GZ" || { echo "! 下载失败 (download failed): $RCLONE_URL" >&2; exit 1; }
 
 gunzip -c "$TMP_GZ" > $SAVE_PATH
 rm -f "$TMP_GZ"

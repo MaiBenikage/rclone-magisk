@@ -1,5 +1,6 @@
 #!/system/bin/sh
 # Usage: rclone-mount <remote> [extra mount/mount rc params, e.g. vfsOpt='{"CacheMode":"off"}']
+# Exit: 0 ok, 1 failed, 3 switched off, 4 mounted but /sdcard/<remote> is a real folder (not covered)
 # Mounts <remote>: at /mnt/rclone-<remote> through the module's rclone server
 # (so the Web GUI lists it) and exposes it as /sdcard/<remote>.
 set -a && . "${RCLONEDIR:-/data/adb/modules/rclone}/env" && set +a
@@ -44,7 +45,7 @@ else
   mkdir -p "$MNT_DIR"
 
   # Other VFS/mount settings come from env (RCLONE_VFS_*, etc.) as the server's defaults
-  OUT=$(rc_call mount/mount fs="$NAME:" mountPoint="$MNT_DIR" mountType=mount \
+  OUT=$(RC_TIMEOUT=180s rc_call mount/mount fs="$NAME:" mountPoint="$MNT_DIR" mountType=mount \
     mountOpt='{"AllowOther":true}' \
     vfsOpt="{\"GID\":${RCLONE_GID:-9997},\"DirPerms\":\"0771\",\"FilePerms\":\"0660\",\"Umask\":0}" \
     "$@" 2>&1) || {
@@ -74,7 +75,7 @@ if [ "$OUR_BIND_LIVE" = 0 ] && ! is_mounted "$MEDIA_ENDPOINT" \
   {
     echo "- /sdcard/$NAME already exists with your own files in it; not covering it."
     echo "  Rename the remote, or move those files. The remote stays mounted at $MNT_DIR."
-    exit 0
+    exit 4   # mounted, bind skipped on purpose (the watcher backs off instead of retrying every round)
   }
 fi
 mkdir -p "$MEDIA_ENDPOINT"

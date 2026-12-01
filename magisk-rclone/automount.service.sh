@@ -63,12 +63,12 @@ check_once() {
       [ $((NOW - LAST)) -lt "$RETRY_AFTER" ] && continue
     fi
     L "mounting $remote => $MNT => /sdcard/$remote"
-    if /vendor/bin/rclone-mount "$remote" >>"$LOG" 2>&1; then
-      rm -f "$FAILDIR/$remote"
-    else
-      L "mount failed: $remote (retry in ${RETRY_AFTER}s)"
-      echo "$NOW" >"$FAILDIR/$remote"
-    fi
+    /vendor/bin/rclone-mount "$remote" >>"$LOG" 2>&1
+    case $? in
+      0) rm -f "$FAILDIR/$remote" ;;
+      4) echo "$NOW" >"$FAILDIR/$remote" ;;     # /sdcard/<remote> is a real folder: check again later
+      *) L "mount failed: $remote (retry in ${RETRY_AFTER}s)"; echo "$NOW" >"$FAILDIR/$remote" ;;
+    esac
   done
   IFS=$OLDIFS
 

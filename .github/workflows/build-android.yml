@@ -53,7 +53,15 @@ jobs:
 
           if { [ "$CURRENT_VERSION" != "$PREVIOUS_VERSION" ] || [ "$CURRENT_RCLONE" != "$PREVIOUS_RCLONE" ]; } && [ -n "$CURRENT_VERSION" ]; then
             echo "Version changed from $PREVIOUS_VERSION (rclone $PREVIOUS_RCLONE) to $CURRENT_VERSION (rclone $CURRENT_RCLONE)"
-            echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+            # An rclone-only bump (the auto-update PR) keeps the module version, so tagging it
+            # $CURRENT_VERSION would hit the existing release and --clobber its zip. Give it its own tag.
+            if [ "$CURRENT_VERSION" = "$PREVIOUS_VERSION" ]; then
+              RELEASE_TAG="$CURRENT_VERSION-rclone-$CURRENT_RCLONE"
+            else
+              RELEASE_TAG="$CURRENT_VERSION"
+            fi
+            echo "Release tag: $RELEASE_TAG"
+            echo "version=$RELEASE_TAG" >> $GITHUB_OUTPUT
             echo "rclone_version=$CURRENT_RCLONE" >> $GITHUB_OUTPUT
             echo "version_changed=true" >> $GITHUB_OUTPUT
           else

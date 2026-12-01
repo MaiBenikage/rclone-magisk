@@ -99,8 +99,10 @@ rc_load_creds() {
   fi
 }
 
+# RC_TIMEOUT: how long a call may wait for its answer. mount/mount only answers
+# once the mount is up, which can take longer than 30s on a slow remote.
 rc_call() {
-  "$RCLONE_BIN" rc --contimeout 10s --timeout 30s --url "http://$API_ADDR/" --user "$RC_USER" --pass "$RC_PASS" "$@" </dev/null
+  "$RCLONE_BIN" rc --contimeout 10s --timeout "${RC_TIMEOUT:-30s}" --url "http://$API_ADDR/" --user "$RC_USER" --pass "$RC_PASS" "$@" </dev/null
 }
 
 rc_alive() { rc_call core/pid >/dev/null 2>&1; }

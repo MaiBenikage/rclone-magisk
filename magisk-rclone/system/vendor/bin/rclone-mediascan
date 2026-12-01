@@ -24,7 +24,7 @@ for NAME in "$@"; do
     if pid_is "$LOCK/pid" "rclone-mediascan"; then
       echo "$(date '+%F %T') skip $NAME: a scan is already running"; continue
     fi
-    rmdir "$LOCK" 2>/dev/null
+    rm -rf "$LOCK"
     mkdir "$LOCK" 2>/dev/null || { echo "$(date '+%F %T') skip $NAME: a scan is already running"; continue; }
   fi
   echo $$ >"$LOCK/pid"
@@ -41,6 +41,6 @@ for NAME in "$@"; do
   fi
   # Only a successful scan counts: a failed one must be retried next interval
   [ "$_scan_ok" = 1 ] && date +%s >"$RCLONE_LOG_DIR/.mediascan-$NAME.last"
-  rmdir "$LOCK"
+  rm -rf "$LOCK"   # holds a pid file, so rmdir would fail and block every later scan
 done
 exit $RC
