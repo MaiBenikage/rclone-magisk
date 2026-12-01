@@ -11,7 +11,7 @@ This repository builds a Magisk module that integrates Rclone with FUSE support 
 - **Target Platform**: Android (Magisk module, arm64-v8a)
 - **Dependencies**:
   - Rclone (downloaded from beta.rclone.org testbuilds, version in `rclone.version`)
-  - FUSE 3.17.x (libfuse, built from source with patches)
+  - FUSE 3.18.3 (libfuse, built from source with patches)
   - Android NDK (r27c or compatible)
   - Python (for meson)
 

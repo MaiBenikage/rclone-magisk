@@ -1,9 +1,8 @@
-diff --git a/lib/meson.build b/lib/meson.build
---- libfuse-fuse-3.16.2/lib/meson.build	2020-03-19 22:00:41.000000000 +0200
-+++ libfuse-fuse-3.16.2.mod/lib/meson.build	2025-04-24 20:32:33.806112774 +0300
-@@ -4,11 +4,7 @@ libfuse_sources = ['fuse.c', 'fuse_i.h', 'fuse_loop.c', 'fuse_loop_mt.c',
+--- a/lib/meson.build
++++ b/lib/meson.build
+@@ -4,11 +4,7 @@
                     'helper.c', 'modules/subdir.c', 'mount_util.c',
-                    'fuse_log.c', 'compat.c' ]
+                    'fuse_log.c', 'compat.c', 'util.c', 'util.h' ]
  
 -if host_machine.system().startswith('linux')
 -   libfuse_sources += [ 'mount.c' ]
@@ -14,7 +13,7 @@ diff --git a/lib/meson.build b/lib/meson.build
  
  deps = [ thread_dep ]
  if private_cfg.get('HAVE_ICONV')
-@@ -29,7 +25,7 @@ if host_machine.system().startswith('netbsd')
+@@ -37,7 +33,7 @@
               cc.find_library('puffs') ]
  else
     # Required for clock_gettime before glibc 2.17
